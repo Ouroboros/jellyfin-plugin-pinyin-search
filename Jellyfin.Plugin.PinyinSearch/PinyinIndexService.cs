@@ -125,6 +125,7 @@ public sealed class PinyinIndexService : IHostedService, IDisposable
     public void Dispose()
     {
         Unsubscribe();
+        JapaneseKanjiConverter.Shutdown();
     }
 
     private void Unsubscribe()
@@ -514,10 +515,15 @@ public sealed class PinyinIndexService : IHostedService, IDisposable
 
         bool hasCjkName = PinyinConverter.ContainsCjk(item.Name);
         bool hasKanaName = KanaConverter.ContainsKana(item.Name);
+        bool hasJpKanjiName = hasCjkName && (hasKanaName || JapaneseKanjiConverter.ContainsJapaneseSpecificKanji(item.Name));
         bool hasKanaOrig = !string.IsNullOrEmpty(item.OriginalTitle) && KanaConverter.ContainsKana(item.OriginalTitle);
+        bool hasCjkOrig = !string.IsNullOrEmpty(item.OriginalTitle) && PinyinConverter.ContainsCjk(item.OriginalTitle);
+        bool hasJpOrig = hasKanaOrig
+            || (hasCjkOrig && (!string.Equals(item.OriginalTitle, item.Name, StringComparison.Ordinal)
+                || JapaneseKanjiConverter.ContainsJapaneseSpecificKanji(item.OriginalTitle)));
 
-        // Pure English/ASCII items with no Kana OriginalTitle are already handled natively by SqlSearchProvider.
-        if (!hasCjkName && !hasKanaName && !hasKanaOrig)
+        // Pure English/ASCII items with no Japanese OriginalTitle are already handled natively by SqlSearchProvider.
+        if (!hasCjkName && !hasKanaName && !hasJpOrig)
         {
             target.TryRemove(item.Id, out _);
             return false;
@@ -532,12 +538,33 @@ public sealed class PinyinIndexService : IHostedService, IDisposable
                 Array.Empty<string>(),
                 Array.Empty<string>());
 
-        var romajiTokens = hasKanaName
-            ? KanaConverter.ExtractTokens(item.Name)
-            : Array.Empty<string>();
-        var origRomajiTokens = hasKanaOrig
-            ? KanaConverter.ExtractTokens(item.OriginalTitle)
-            : Array.Empty<string>();
+        IReadOnlyList<string> romajiTokens;
+        if (hasJpKanjiName)
+        {
+            romajiTokens = JapaneseKanjiConverter.ExtractTokens(item.Name);
+        }
+        else if (hasKanaName)
+        {
+            romajiTokens = KanaConverter.ExtractTokens(item.Name);
+        }
+        else
+        {
+            romajiTokens = Array.Empty<string>();
+        }
+
+        IReadOnlyList<string> origRomajiTokens;
+        if (hasJpOrig && hasCjkOrig)
+        {
+            origRomajiTokens = JapaneseKanjiConverter.ExtractTokens(item.OriginalTitle);
+        }
+        else if (hasKanaOrig)
+        {
+            origRomajiTokens = KanaConverter.ExtractTokens(item.OriginalTitle);
+        }
+        else
+        {
+            origRomajiTokens = Array.Empty<string>();
+        }
 
         if (string.IsNullOrEmpty(tokens.FullPinyin)
             && string.IsNullOrEmpty(tokens.Initials)
