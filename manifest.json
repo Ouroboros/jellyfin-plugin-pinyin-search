@@ -1,0 +1,20 @@
+[
+  {
+    "guid": "e8a4f210-7c3b-4d91-9e5a-2b8d4c6f1a03",
+    "name": "Pinyin Search",
+    "description": "Native Chinese Pinyin initials and full-Pinyin search provider for Jellyfin 12.4+ using IInternalSearchProvider.",
+    "overview": "Search Chinese Movies, Series, BoxSets, and Seasons by Pinyin initials (e.g. fkysr, sdsxs) or full Pinyin with polyphone support.",
+    "owner": "Ouroboros",
+    "category": "General",
+    "versions": [
+      {
+        "version": "1.0.0.0",
+        "changelog": "Initial release for Jellyfin 12.4.0+ (.NET 10.0): native IInternalSearchProvider with Pinyin initials, full Pinyin, Simplified/Traditional polyphone phrases, subtitle segment matching, fullwidth/Roman numeral/ü normalization, live library event indexing, and native IsVisibleStandalone permission enforcement.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/Ouroboros/jellyfin-plugin-pinyin-search/releases/download/v1.0.0.0/pinyin-search_1.0.0.0.zip",
+        "checksum": "464e7b4ac2ee755389ada1782a1cadb6",
+        "timestamp": "2026-12-30T11:55:00Z"
+      }
+    ]
+  }
+]
