@@ -30,7 +30,7 @@ public sealed class PinyinSearchProvider : IInternalSearchProvider
         }
 
         var cfg = Plugin.Instance?.Configuration ?? new PluginConfiguration();
-        if (!cfg.EnableInitials && !cfg.EnableFullPinyin)
+        if (!cfg.EnableInitials && !cfg.EnableFullPinyin && !cfg.EnableRomaji)
         {
             return false;
         }

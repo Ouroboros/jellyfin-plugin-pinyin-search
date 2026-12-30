@@ -2,11 +2,19 @@
   {
     "guid": "e8a4f210-7c3b-4d91-9e5a-2b8d4c6f1a03",
     "name": "Pinyin Search",
-    "description": "Native Chinese Pinyin initials and full-Pinyin search provider for Jellyfin 12.4+ using IInternalSearchProvider.",
-    "overview": "Search Chinese Movies, Series, BoxSets, and Seasons by Pinyin initials (e.g. fkysr, sdsxs) or full Pinyin with polyphone support.",
+    "description": "Native Chinese Pinyin (initials & full Pinyin) and Japanese Kana Romaji search provider for Jellyfin 12.4+ using IInternalSearchProvider.",
+    "overview": "Search Chinese & Japanese Movies, Series, BoxSets, and Seasons by Pinyin initials, full Pinyin, or Hiragana/Katakana Romaji.",
     "owner": "Ouroboros",
     "category": "General",
     "versions": [
+      {
+        "version": "1.1.0.0",
+        "changelog": "Added Japanese Hiragana, Katakana, and halfwidth Katakana Romaji search support for both item Name and OriginalTitle (Hepburn + Kunrei/IME variants, shortened & doubled ー long vowels, sokuon bocchi/botchi/botti, extended Katakana digraphs, iteration marks, Hiragana/Katakana script-boundary segmentation, and macron query normalization).",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/Ouroboros/jellyfin-plugin-pinyin-search/releases/download/v1.1.0.0/pinyin-search_1.1.0.0.zip",
+        "checksum": "52972b5cabfbe745d752ca48b4a94b0c",
+        "timestamp": "2026-12-30T12:35:00Z"
+      },
       {
         "version": "1.0.0.0",
         "changelog": "Initial release for Jellyfin 12.4.0+ (.NET 10.0): native IInternalSearchProvider with Pinyin initials, full Pinyin, Simplified/Traditional polyphone phrases, subtitle segment matching, fullwidth/Roman numeral/ü normalization, live library event indexing, and native IsVisibleStandalone permission enforcement.",

@@ -8,6 +8,8 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public bool EnableFullPinyin { get; set; } = true;
 
+    public bool EnableRomaji { get; set; } = true;
+
     public bool IncludeSeasons { get; set; } = true;
 
     public bool IncludeEpisodes { get; set; } = false;

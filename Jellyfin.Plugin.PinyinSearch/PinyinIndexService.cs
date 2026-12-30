@@ -18,6 +18,8 @@ public sealed record IndexedEntry(
     string Initials,
     IReadOnlyList<string> AltFullPinyin,
     IReadOnlyList<string> AltInitials,
+    IReadOnlyList<string> RomajiTokens,
+    IReadOnlyList<string> OriginalRomajiTokens,
     IReadOnlyList<string> OriginalTokens,
     HashSet<Guid> AncestorIds);
 
@@ -28,18 +30,24 @@ public sealed class PinyinIndexService : IHostedService, IDisposable
     // Aligned with Jellyfin SqlSearchProvider scoring scale (Exact=100, Prefix=80, WordPrefix=75, Contains=50)
     private const float ExactInitialsScore = 95f;
     private const float ExactFullPinyinScore = 95f;
+    private const float ExactRomajiScore = 94f;
     private const float ExactAltInitialsScore = 90f;
     private const float ExactAltFullPinyinScore = 90f;
+    private const float ExactOriginalRomajiScore = 88f;
     private const float PrefixInitialsScore = 82f;
+    private const float PrefixRomajiScore = 80f;
     private const float PrefixFullPinyinScore = 78f;
     private const float PrefixAltInitialsScore = 78f;
     private const float PrefixAltFullPinyinScore = 76f;
+    private const float PrefixOriginalRomajiScore = 76f;
     private const float OriginalExactScore = 72f;
     private const float OriginalPrefixScore = 64f;
     private const float ContainsInitialsScore = 65f;
+    private const float ContainsRomajiScore = 62f;
     private const float ContainsFullPinyinScore = 58f;
     private const float ContainsAltInitialsScore = 60f;
     private const float ContainsAltFullPinyinScore = 56f;
+    private const float ContainsOriginalRomajiScore = 56f;
     private const float OriginalContainsScore = 52f;
     private const float PrimaryKindBoost = 3f;
 
@@ -172,7 +180,7 @@ public sealed class PinyinIndexService : IHostedService, IDisposable
         }
 
         var cfg = Plugin.Instance?.Configuration ?? new PluginConfiguration();
-        if (!cfg.EnableInitials && !cfg.EnableFullPinyin)
+        if (!cfg.EnableInitials && !cfg.EnableFullPinyin && !cfg.EnableRomaji)
         {
             return Array.Empty<SearchResult>();
         }
@@ -219,7 +227,7 @@ public sealed class PinyinIndexService : IHostedService, IDisposable
             : null;
         var parentId = query.ParentId;
 
-        var candidates = new List<(Guid Id, float Score, int InitialsLength)>();
+        var candidates = new List<(Guid Id, float Score, int MatchLength)>();
 
         foreach (var entry in snapshot.Values)
         {
@@ -248,10 +256,10 @@ public sealed class PinyinIndexService : IHostedService, IDisposable
                 continue;
             }
 
-            float score = ScoreEntry(entry, term, cfg);
+            var (score, matchLen) = ScoreEntryDetailed(entry, term, cfg);
             if (score > 0f)
             {
-                candidates.Add((entry.Id, score, entry.Initials.Length));
+                candidates.Add((entry.Id, score, matchLen));
             }
         }
 
@@ -260,7 +268,7 @@ public sealed class PinyinIndexService : IHostedService, IDisposable
             return Array.Empty<SearchResult>();
         }
 
-        // Deterministic ranking: highest score -> tighter (shorter) title initials -> ItemId tie-break.
+        // Deterministic ranking: highest score -> tighter (shorter) matched token -> ItemId tie-break.
         candidates.Sort((a, b) =>
         {
             int cmp = b.Score.CompareTo(a.Score);
@@ -269,7 +277,7 @@ public sealed class PinyinIndexService : IHostedService, IDisposable
                 return cmp;
             }
 
-            cmp = a.InitialsLength.CompareTo(b.InitialsLength);
+            cmp = a.MatchLength.CompareTo(b.MatchLength);
             if (cmp != 0)
             {
                 return cmp;
@@ -428,7 +436,7 @@ public sealed class PinyinIndexService : IHostedService, IDisposable
             swapped = true;
 
             _logger.LogInformation(
-                "[PinyinSearch] Indexed {Indexed} CJK items out of {Total} library items.",
+                "[PinyinSearch] Indexed {Indexed} CJK/Kana items out of {Total} library items.",
                 indexed,
                 items.Count);
 
@@ -504,15 +512,37 @@ public sealed class PinyinIndexService : IHostedService, IDisposable
             return false;
         }
 
-        // Pure English/ASCII items are already handled natively by Jellyfin's SqlSearchProvider.
-        if (!PinyinConverter.ContainsCjk(item.Name))
+        bool hasCjkName = PinyinConverter.ContainsCjk(item.Name);
+        bool hasKanaName = KanaConverter.ContainsKana(item.Name);
+        bool hasKanaOrig = !string.IsNullOrEmpty(item.OriginalTitle) && KanaConverter.ContainsKana(item.OriginalTitle);
+
+        // Pure English/ASCII items with no Kana OriginalTitle are already handled natively by SqlSearchProvider.
+        if (!hasCjkName && !hasKanaName && !hasKanaOrig)
         {
             target.TryRemove(item.Id, out _);
             return false;
         }
 
-        var tokens = PinyinConverter.Convert(item.Name, item.OriginalTitle);
-        if (string.IsNullOrEmpty(tokens.FullPinyin) && string.IsNullOrEmpty(tokens.Initials))
+        var tokens = hasCjkName
+            ? PinyinConverter.Convert(item.Name, item.OriginalTitle)
+            : new PinyinTokens(
+                string.Empty,
+                string.Empty,
+                Array.Empty<string>(),
+                Array.Empty<string>(),
+                Array.Empty<string>());
+
+        var romajiTokens = hasKanaName
+            ? KanaConverter.ExtractTokens(item.Name)
+            : Array.Empty<string>();
+        var origRomajiTokens = hasKanaOrig
+            ? KanaConverter.ExtractTokens(item.OriginalTitle)
+            : Array.Empty<string>();
+
+        if (string.IsNullOrEmpty(tokens.FullPinyin)
+            && string.IsNullOrEmpty(tokens.Initials)
+            && romajiTokens.Count == 0
+            && origRomajiTokens.Count == 0)
         {
             target.TryRemove(item.Id, out _);
             return false;
@@ -528,6 +558,8 @@ public sealed class PinyinIndexService : IHostedService, IDisposable
             tokens.Initials,
             tokens.AltFullPinyin,
             tokens.AltInitials,
+            romajiTokens,
+            origRomajiTokens,
             tokens.OriginalTokens,
             ancestors);
 
@@ -654,18 +686,34 @@ public sealed class PinyinIndexService : IHostedService, IDisposable
 
     public static float ScoreEntry(IndexedEntry entry, string term, PluginConfiguration cfg)
     {
+        return ScoreEntryDetailed(entry, term, cfg).Score;
+    }
+
+    public static (float Score, int MatchLength) ScoreEntryDetailed(IndexedEntry entry, string term, PluginConfiguration cfg)
+    {
         float best = 0f;
+        int bestLen = int.MaxValue;
+
+        static void Consider(string token, string term, float exact, float prefix, float contains, ref float bestScore, ref int bestTokenLen)
+        {
+            float s = ScoreToken(token, term, exact, prefix, contains);
+            if (s > bestScore || (s > 0f && s == bestScore && token.Length < bestTokenLen))
+            {
+                bestScore = s;
+                bestTokenLen = token.Length;
+            }
+        }
 
         if (cfg.EnableInitials)
         {
             if (!string.IsNullOrEmpty(entry.Initials))
             {
-                best = Math.Max(best, ScoreToken(entry.Initials, term, ExactInitialsScore, PrefixInitialsScore, ContainsInitialsScore));
+                Consider(entry.Initials, term, ExactInitialsScore, PrefixInitialsScore, ContainsInitialsScore, ref best, ref bestLen);
             }
 
             foreach (var alt in entry.AltInitials)
             {
-                best = Math.Max(best, ScoreToken(alt, term, ExactAltInitialsScore, PrefixAltInitialsScore, ContainsAltInitialsScore));
+                Consider(alt, term, ExactAltInitialsScore, PrefixAltInitialsScore, ContainsAltInitialsScore, ref best, ref bestLen);
             }
         }
 
@@ -673,18 +721,31 @@ public sealed class PinyinIndexService : IHostedService, IDisposable
         {
             if (!string.IsNullOrEmpty(entry.FullPinyin))
             {
-                best = Math.Max(best, ScoreToken(entry.FullPinyin, term, ExactFullPinyinScore, PrefixFullPinyinScore, ContainsFullPinyinScore));
+                Consider(entry.FullPinyin, term, ExactFullPinyinScore, PrefixFullPinyinScore, ContainsFullPinyinScore, ref best, ref bestLen);
             }
 
             foreach (var alt in entry.AltFullPinyin)
             {
-                best = Math.Max(best, ScoreToken(alt, term, ExactAltFullPinyinScore, PrefixAltFullPinyinScore, ContainsAltFullPinyinScore));
+                Consider(alt, term, ExactAltFullPinyinScore, PrefixAltFullPinyinScore, ContainsAltFullPinyinScore, ref best, ref bestLen);
+            }
+        }
+
+        if (cfg.EnableRomaji)
+        {
+            foreach (var rom in entry.RomajiTokens)
+            {
+                Consider(rom, term, ExactRomajiScore, PrefixRomajiScore, ContainsRomajiScore, ref best, ref bestLen);
+            }
+
+            foreach (var origRom in entry.OriginalRomajiTokens)
+            {
+                Consider(origRom, term, ExactOriginalRomajiScore, PrefixOriginalRomajiScore, ContainsOriginalRomajiScore, ref best, ref bestLen);
             }
         }
 
         foreach (var orig in entry.OriginalTokens)
         {
-            best = Math.Max(best, ScoreToken(orig, term, OriginalExactScore, OriginalPrefixScore, OriginalContainsScore));
+            Consider(orig, term, OriginalExactScore, OriginalPrefixScore, OriginalContainsScore, ref best, ref bestLen);
         }
 
         // Slight boost for primary library items (Movie/Series/BoxSet) over Season/Episode.
@@ -693,7 +754,7 @@ public sealed class PinyinIndexService : IHostedService, IDisposable
             best += PrimaryKindBoost;
         }
 
-        return best;
+        return (best, bestLen);
     }
 
     private static float ScoreToken(string token, string term, float exact, float prefix, float contains)
